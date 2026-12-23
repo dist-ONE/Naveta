@@ -7,6 +7,9 @@ __pycache__/
 data/osrm/
 data/raw/
 data/processed/
+data/live/
+data/intercity_geocache.json
+data/intercity_routecache.json
 
 # C extensions
 *.so

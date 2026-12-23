@@ -1,0 +1,11 @@
+{
+    "liveServer.settings.ignoreFiles": [
+        "**/*.db",
+        "**/*.db-journal",
+        "**/*.db-wal",
+        "**/*.pkl",
+        "**/*.json",
+        "**/*.py",
+        "**/data/**"
+    ]
+}
