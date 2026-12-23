@@ -22,8 +22,8 @@ Instead of dealing with clunky static schedules, this platform continuously cons
 
 1. Clone this repository:
    ```bash
-   git clone https://github.com/dist-ONE/Trasnport-Analyzer.git
-   cd Trasnport-Analyzer
+   git clone https://github.com/dist-ONE/Naveta.git
+   cd Naveta
    ```
 
 2. Set up your Python virtual environment and install dependencies:
