@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+requests
+networkx
+pandas
+scikit-learn
+joblib
+gtfs-realtime-bindings
+pytz

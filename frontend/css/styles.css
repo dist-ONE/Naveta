@@ -1,0 +1,310 @@
+/* css/styles.css */
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+}
+
+.font-badge {
+    font-family: 'Barlow', 'IBM Plex Sans', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+#map {
+    position: fixed;
+    inset: 0;
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
+    z-index: 1;
+    background-color: #e2e8f0;
+    background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(120deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 36px 36px, 36px 36px, 200% 200%;
+    animation: mapCanvasShimmer 2.4s ease-in-out infinite;
+}
+
+html.dark #map {
+    background-color: #0f172a;
+    background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(120deg, #0f172a 25%, #1e293b 50%, #0f172a 75%);
+    background-size: 36px 36px, 36px 36px, 200% 200%;
+}
+
+@keyframes mapCanvasShimmer {
+    0% { background-position: 0 0, 0 0, 100% 0; }
+    100% { background-position: 0 0, 0 0, -100% 0; }
+}
+
+/* Shimmer Skeleton Blocks */
+.shimmer-block {
+    background: linear-gradient(90deg, #e2e8f0 25%, #f8fafc 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: shimmerSweep 1.45s ease-in-out infinite;
+}
+
+html.dark .shimmer-block {
+    background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
+    background-size: 200% 100%;
+}
+
+@keyframes shimmerSweep {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+/* Overlay Fade Transition */
+.fade-overlay-enter-active,
+.fade-overlay-leave-active {
+    transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.fade-overlay-enter-from,
+.fade-overlay-leave-to {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.97);
+}
+
+html:not(.dark) .leaflet-tile-pane {
+    filter: saturate(0.52) contrast(0.95) brightness(1.04);
+}
+
+html.dark .leaflet-tile-pane {
+    filter: invert(100%) hue-rotate(180deg) saturate(0.6) brightness(90%) contrast(92%);
+}
+
+.custom-bus-marker {
+    background: transparent;
+    border: none;
+}
+
+.bus-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 2px;
+    border-radius: 10px;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.75), 0 4px 10px rgba(0, 0, 0, 0.45);
+    transition: transform 0.12s ease;
+    overflow: hidden;
+}
+
+.bus-icon-wrap {
+    width: 14px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    opacity: 0.9;
+}
+
+.bus-badge-svg {
+    width: 34px;
+    height: 34px;
+    color: #ffffff;
+    display: block;
+}
+
+.bus-pill-number {
+    letter-spacing: -0.01em;
+    line-height: 1;
+}
+
+.bus-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: #ffffff;
+    flex-shrink: 0;
+    box-shadow: 0 0 4px rgba(0,0,0,0.3);
+}
+
+.bus-pill:hover {
+    transform: scale(1.15);
+    z-index: 999 !important;
+}
+
+.bus-pill-selected {
+    border-color: #fbbf24;
+    box-shadow: 0 0 0 3px #d97706, 0 6px 14px rgba(0, 0, 0, 0.6);
+    transform: scale(1.22);
+}
+
+/* Overview City Hub Markers */
+.custom-city-marker {
+    background: transparent;
+    border: none;
+}
+
+.city-hub-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: 9999px;
+    background: #0f172a;
+    color: #ffffff;
+    border: 2px solid #ffffff;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.42);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transform: translate(-50%, -50%);
+    transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.city-hub-pill:hover {
+    transform: translate(-50%, -54%) scale(1.07);
+    background: #059669;
+    box-shadow: 0 10px 24px rgba(5, 150, 105, 0.45);
+}
+
+.city-hub-pill.city-hub-disabled {
+    background: #64748b;
+    opacity: 0.78;
+    cursor: not-allowed;
+}
+
+.city-hub-pill.city-hub-disabled:hover {
+    transform: translate(-50%, -50%);
+    background: #64748b;
+}
+
+.city-hub-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
+    flex-shrink: 0;
+}
+
+.city-hub-dot.city-hub-dot-sched {
+    background: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28);
+}
+
+.city-hub-dot.city-hub-dot-off {
+    background: #cbd5e1;
+    box-shadow: none;
+}
+
+/* Pulsing Blue User GPS Marker */
+.user-gps-marker {
+    background: transparent;
+    border: none;
+}
+
+.gps-dot-outer {
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    background: rgba(37, 99, 235, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: gpsPulse 2s infinite;
+}
+
+.gps-dot-inner {
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: #2563eb;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes gpsPulse {
+    0% { transform: scale(0.95); background: rgba(37, 99, 235, 0.35); }
+    70% { transform: scale(1.35); background: rgba(37, 99, 235, 0); }
+    100% { transform: scale(0.95); background: rgba(37, 99, 235, 0); }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+.sheet-scroll-area {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+}
+
+@media (max-width: 767px) {
+    #app {
+        height: 100vh;
+        height: 100dvh;
+    }
+
+    .mobile-bottom-sheet {
+        height: 88vh;
+        height: 88dvh;
+        max-height: 88dvh;
+        will-change: transform;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .mobile-bottom-sheet.sheet-dragging {
+        transition: none !important;
+    }
+}
+
+@media (min-width: 768px) {
+    .mobile-bottom-sheet {
+        transform: none !important;
+        padding-bottom: 0 !important;
+    }
+}
+
+::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.4);
+    border-radius: 4px;
+}
+
+body.map-pick-active #map,
+body.map-pick-active .leaflet-container,
+body.map-pick-active .leaflet-interactive {
+    cursor: crosshair !important;
+}
+
+body.map-pick-active #map::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    border: 5px solid #10b981;
+    pointer-events: none;
+    z-index: 15;
+    animation: pulseBorder 1.5s infinite ease-in-out;
+}
+
+@keyframes pulseBorder {
+    0%, 100% { border-color: rgba(16, 185, 129, 0.9); }
+    50% { border-color: rgba(16, 185, 129, 0.25); }
+}
+
+[v-cloak] {
+    display: none !important;
+}

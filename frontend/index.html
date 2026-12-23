@@ -1,22 +1,1359 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cluj-Napoca Transit Network</title>
-    
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Naveta</title>
+
+    <script>
+        (function() {
+            const NativeWS = window.WebSocket;
+            window.WebSocket = function(url, protocols) {
+                const ws = protocols ? new NativeWS(url, protocols) : new NativeWS(url);
+                if (typeof url === 'string' && !url.includes('/ws/live_buses')) {
+                    ws.addEventListener('message', function(e) {
+                        if (e && (e.data === 'reload' || e.data === 'refreshcss')) {
+                            e.stopImmediatePropagation();
+                        }
+                    }, true);
+                    const origOnMessage = Object.getOwnPropertyDescriptor(NativeWS.prototype, 'onmessage');
+                    if (origOnMessage && origOnMessage.set) {
+                        Object.defineProperty(ws, 'onmessage', {
+                            set(fn) {
+                                return origOnMessage.set.call(this, function(e) {
+                                    if (e && (e.data === 'reload' || e.data === 'refreshcss')) return;
+                                    return fn.call(this, e);
+                                });
+                            }
+                        });
+                    }
+                }
+                return ws;
+            };
+            window.WebSocket.prototype = NativeWS.prototype;
+            window.WebSocket.CONNECTING = NativeWS.CONNECTING;
+            window.WebSocket.OPEN = NativeWS.OPEN;
+            window.WebSocket.CLOSING = NativeWS.CLOSING;
+            window.WebSocket.CLOSED = NativeWS.CLOSED;
+        })();
+    </script>
+
+    <link rel="preconnect" href="https://unpkg.com" crossorigin />
+    <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Barlow:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+        media="print"
+        onload="this.media='all'"
+    />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' };
+    </script>
+
     <style>
-        body { margin: 0; padding: 0; }
-        /* The map must have a defined height, or it will not render */
-        #map { height: 100vh; width: 100vw; }
+        [v-cloak] {
+            display: none !important;
+        }
+        #app-boot-splash {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            background: #f8fafc;
+            color: #0f172a;
+            font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+            transition: opacity 0.25s ease, visibility 0.25s ease;
+        }
+        #app-boot-splash.boot-fade-out {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .boot-logo-badge {
+            background: #059669;
+            color: #ffffff;
+            font-weight: 900;
+            font-size: 13px;
+            letter-spacing: 0.08em;
+            padding: 6px 12px;
+            border-radius: 10px;
+            box-shadow: 0 8px 20px rgba(5, 150, 105, 0.28);
+        }
+        .boot-spinner {
+            width: 34px;
+            height: 34px;
+            border: 3px solid #e2e8f0;
+            border-top-color: #059669;
+            border-radius: 9999px;
+            animation: bootSpin 0.8s linear infinite;
+        }
+        .boot-title {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 0;
+        }
+        .boot-sub {
+            font-size: 12px;
+            color: #64748b;
+            margin: 0;
+        }
+        @keyframes bootSpin {
+            to { transform: rotate(360deg); }
+        }
+        @media (prefers-color-scheme: dark) {
+            #app-boot-splash {
+                background: #020617;
+                color: #f8fafc;
+            }
+            .boot-spinner {
+                border-color: #1e293b;
+                border-top-color: #10b981;
+            }
+            .boot-sub {
+                color: #94a3b8;
+            }
+        }
     </style>
+
+    <link rel="stylesheet" href="./css/styles.css" />
 </head>
-<body>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+
+<div id="app-boot-splash" aria-label="Loading application">
+    <div class="boot-logo-badge">NAVETA</div>
+    <div class="boot-spinner"></div>
+    <p class="boot-title">Live public transport in Romania</p>
+    <p class="boot-sub">Loading interface &amp; map...</p>
+</div>
+
+<div id="app" v-cloak class="relative w-screen h-[100dvh] overflow-hidden select-none">
     <div id="map"></div>
 
-    
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="map_visualizer.js"></script>
+    <!-- Non-blocking Animated Map Loading Overlay -->
+    <transition name="fade-overlay">
+        <div
+            v-if="isMapTilesLoading || (isInitialLoading && liveBuses.length === 0 && stops.length === 0)"
+            class="fixed top-1/2 left-1/2 md:left-[calc(50%+192px)] -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+        >
+            <div class="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-5 py-4 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-700/80 flex items-center gap-3.5">
+                <div class="relative w-10 h-10 flex items-center justify-center shrink-0">
+                    <span class="absolute inset-0 rounded-full bg-emerald-500/20 animate-ping"></span>
+                    <span class="w-9 h-9 rounded-full border-[3px] border-slate-200 dark:border-slate-700 border-t-emerald-600 animate-spin"></span>
+                    <span class="absolute w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                </div>
+                <div class="space-y-0.5">
+                    <div class="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        {{ t('loadingMapOverlayTitle') }}
+                    </div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400">
+                        {{ t('loadingMapOverlaySub') }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <!-- Map Pin Selection Banner -->
+    <div
+        v-if="pickMode"
+        class="fixed top-16 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-40 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-2xl border-2 border-white flex items-center justify-between sm:justify-start gap-3 animate-bounce"
+    >
+        <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-lg shrink-0">🎯</span>
+            <div class="text-xs min-w-0">
+                <div class="font-extrabold uppercase tracking-wide truncate">
+                    {{ pickMode === 'origin' ? t('pickOriginBanner') : t('pickDestBanner') }}
+                </div>
+                <div class="text-emerald-100 text-[11px] truncate">{{ t('pickBannerSub') }}</div>
+            </div>
+        </div>
+        <button
+            type="button"
+            @click.stop.prevent="cancelMapPinPick"
+            class="px-2.5 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-xs font-bold shrink-0"
+        >
+            {{ t('cancelEsc') }}
+        </button>
+    </div>
+
+    <!-- Top Floating Bar: Row 1 keeps Settings pinned top-right; Row 2 holds active line/stop chips -->
+    <div class="fixed top-3 left-3 md:left-[415px] right-3 z-30 flex flex-col gap-1.5 pointer-events-none">
+        <div class="flex items-center justify-between gap-2 w-full">
+            <div class="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar pointer-events-auto">
+                <!-- Vehicle Type Color Legend -->
+                <div
+                    v-if="currentCity || showIntercityRides"
+                    class="hidden lg:flex items-center gap-3 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg shadow-md border border-slate-200 dark:border-slate-800 text-[11px] font-semibold shrink-0"
+                >
+                    <template v-if="currentCity">
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#059669' }"></span>
+                            <span>{{ t('legendBus') }}</span>
+                        </span>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#0284c7' }"></span>
+                            <span>{{ t('legendTrolley') }}</span>
+                        </span>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#d97706' }"></span>
+                            <span>{{ t('legendTram') }}</span>
+                        </span>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#7c3aed' }"></span>
+                            <span>{{ t('legendMetro') }}</span>
+                        </span>
+                    </template>
+                    <template v-else>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#4f46e5' }"></span>
+                            <span>{{ t('legendIntercityBus') }}</span>
+                        </span>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" :style="{ backgroundColor: '#dc2626' }"></span>
+                            <span>{{ t('legendTrain') }}</span>
+                        </span>
+                        <span class="text-slate-300 dark:text-slate-700">|</span>
+                        <span class="text-slate-500">{{ t('overviewHint') }}</span>
+                    </template>
+                </div>
+
+                <!-- Unified Direction Toggle with T (Tur), R (Retur) & Vehicle Counts -->
+                <div
+                    v-if="currentCity"
+                    class="p-0.5 rounded-lg shadow-md border border-slate-200 dark:border-slate-700 flex items-center text-[11px] font-bold tabular-nums shrink-0"
+                    :style="{ backgroundColor: isDark ? '#0f172a' : '#f1f5f9' }"
+                >
+                    <button
+                        type="button"
+                        @click.stop.prevent="setDirectionFilter('all')"
+                        :style="directionFilter === 'all'
+                            ? { backgroundColor: isDark ? '#334155' : '#0f172a', color: '#ffffff' }
+                            : { backgroundColor: 'transparent', color: isDark ? '#94a3b8' : '#475569' }"
+                        class="px-2 md:px-2.5 py-1 rounded-md transition shadow-sm whitespace-nowrap"
+                    >{{ t('dirAll') }} ({{ directionVehicleCounts.all }})</button>
+                    <button
+                        type="button"
+                        @click.stop.prevent="setDirectionFilter('tur')"
+                        :style="directionFilter === 'tur'
+                            ? { backgroundColor: '#059669', color: '#ffffff' }
+                            : { backgroundColor: 'transparent', color: isDark ? '#94a3b8' : '#475569' }"
+                        class="px-2 md:px-2.5 py-1 rounded-md transition inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                        <span
+                            class="font-badge inline-flex items-center justify-center w-4 h-4 rounded-full text-[9.5px] font-extrabold leading-none shrink-0"
+                            :style="directionFilter === 'tur'
+                                ? { backgroundColor: '#ffffff', color: '#059669' }
+                                : { backgroundColor: '#059669', color: '#ffffff' }"
+                        >T</span>
+                        <span>{{ t('dirTur') }} ({{ directionVehicleCounts.tur }})</span>
+                    </button>
+                    <button
+                        type="button"
+                        @click.stop.prevent="setDirectionFilter('retur')"
+                        :style="directionFilter === 'retur'
+                            ? { backgroundColor: '#d97706', color: '#ffffff' }
+                            : { backgroundColor: 'transparent', color: isDark ? '#94a3b8' : '#475569' }"
+                        class="px-2 md:px-2.5 py-1 rounded-md transition inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                        <span
+                            class="font-badge inline-flex items-center justify-center w-4 h-4 rounded-full text-[9.5px] font-extrabold leading-none shrink-0"
+                            :style="directionFilter === 'retur'
+                                ? { backgroundColor: '#ffffff', color: '#d97706' }
+                                : { backgroundColor: '#d97706', color: '#ffffff' }"
+                        >R</span>
+                        <span>{{ t('dirRetur') }} ({{ directionVehicleCounts.retur }})</span>
+                    </button>
+                </div>
+
+                <!-- Country Overview: Inter-Regio Rides Map Toggle -->
+                <button
+                    v-else
+                    type="button"
+                    @click.stop.prevent="toggleIntercityRides()"
+                    :class="showIntercityRides
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 shadow-md hover:bg-slate-50 dark:hover:bg-slate-800'"
+                    class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
+                >
+                    <span
+                        class="w-2 h-2 rounded-full shrink-0"
+                        :class="showIntercityRides ? 'bg-white animate-pulse' : 'bg-indigo-500'"
+                    ></span>
+                    <span>{{ t('interRegioRidesBtn') }}</span>
+                    <span
+                        v-if="liveBuses.length > 0"
+                        class="px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums leading-none"
+                        :class="showIntercityRides ? 'bg-indigo-800 text-indigo-100' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'"
+                    >
+                        {{ liveBuses.length }}
+                    </span>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0 pointer-events-auto ml-auto">
+                <div class="hidden sm:flex items-center bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold gap-2 tabular-nums">
+                    <template v-if="liveBuses.length === 0 && (isInitialLoading || isWaitingForVehicles)">
+                        <span class="relative flex h-2 w-2">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                        </span>
+                        <span class="text-slate-500 dark:text-slate-400">{{ t('syncingLiveFeed') }}</span>
+                    </template>
+                    <template v-else>
+                        <span class="w-2 h-2 rounded-full" :class="liveBuses.length > 0 ? 'bg-emerald-500' : 'bg-slate-400'"></span>
+                        <span>{{ liveBuses.length }} {{ currentCity ? t('activeCountBadge') : t('intercityCountBadge') }}</span>
+                    </template>
+                </div>
+
+                <div id="settings-popover-container" class="relative">
+                    <button
+                        type="button"
+                        @click.stop.prevent="settingsOpen = !settingsOpen"
+                        class="bg-white dark:bg-slate-900 px-2.5 md:px-3 py-1.5 rounded-lg shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 transition"
+                    >
+                        <svg class="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
+                        </svg>
+                        <span>{{ t('settingsBtn') }}</span>
+                        <span class="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {{ currentLang }}
+                        </span>
+                    </button>
+
+                    <div
+                        v-if="settingsOpen"
+                        @click.stop
+                        class="fixed left-3 right-3 top-14 sm:left-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 w-auto sm:w-72 rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3.5 z-[1100] text-xs max-h-[calc(100dvh-72px)] overflow-y-auto"
+                    >
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                            <span class="font-extrabold uppercase tracking-wider text-[11px] text-slate-500">{{ t('settingsTitle') }}</span>
+                            <button type="button" @click="settingsOpen = false" class="text-slate-400 hover:text-slate-600 px-1">✕</button>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{{ t('settingLanguage') }}</div>
+                            <div class="grid grid-cols-2 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold text-[11px]">
+                                <button
+                                    type="button"
+                                    @click="handleLanguageChange('en')"
+                                    :class="currentLang === 'en' ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    English
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="handleLanguageChange('ro')"
+                                    :class="currentLang === 'ro' ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    Română
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{{ t('settingTheme') }}</div>
+                            <div class="grid grid-cols-2 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold text-[11px]">
+                                <button
+                                    type="button"
+                                    @click="setDarkMode(false)"
+                                    :class="!isDark ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    ☀️ {{ t('themeLight') }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="setDarkMode(true)"
+                                    :class="isDark ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    🌙 {{ t('themeDark') }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{{ t('settingStops') }}</div>
+                            <div class="grid grid-cols-2 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold text-[11px]">
+                                <button
+                                    type="button"
+                                    @click="setStopMarkersVisibility(true)"
+                                    :class="showStopsOnMap ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    {{ t('stopsVisible') }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="setStopMarkersVisibility(false)"
+                                    :class="!showStopsOnMap ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    {{ t('stopsHidden') }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{{ t('settingStartup') }}</div>
+                            <div class="grid grid-cols-2 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold text-[11px]">
+                                <button
+                                    type="button"
+                                    @click="setStartupMode('last_city')"
+                                    :class="startupMode === 'last_city' ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    {{ t('startupLastCity') }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="setStartupMode('overview')"
+                                    :class="startupMode === 'overview' ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500'"
+                                    class="py-1.5 rounded-md transition"
+                                >
+                                    {{ t('startupOverview') }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="pt-1 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                                type="button"
+                                @click="clearLocalCacheAndReload"
+                                class="w-full py-2 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 font-semibold text-[11px] transition text-center"
+                            >
+                                {{ t('clearCacheBtn') }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Row 2: Active selection chips & status pills (never displaces Settings) -->
+        <div
+            v-if="connectionError || isInitialLoading || (selectedLine && selectedLine.name) || selectedStop"
+            class="flex flex-wrap items-center gap-1.5 pointer-events-none"
+        >
+            <div
+                v-if="connectionError"
+                class="pointer-events-auto bg-rose-600 text-white px-2.5 py-1 rounded-lg shadow-md border border-rose-500 flex items-center gap-1.5 text-xs font-bold"
+            >
+                <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+                <span>{{ t('serverDisconnected') }}</span>
+            </div>
+
+            <div
+                v-if="isInitialLoading"
+                class="pointer-events-auto bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg shadow-md border border-emerald-200 dark:border-slate-800 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+            >
+                <span class="w-3 h-3 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
+                <span>{{ t('loadingNetwork') }}</span>
+            </div>
+
+            <button
+                type="button"
+                v-if="selectedLine && selectedLine.name"
+                @click.stop.prevent="clearSelectedLine"
+                class="pointer-events-auto text-white px-2.5 py-1 rounded-lg shadow-md flex items-center gap-1.5 text-xs font-bold transition"
+                :style="{ backgroundColor: selectedLine.color }"
+            >
+                <span>{{ selectedLine.name }}</span>
+                <span class="opacity-80">✕</span>
+            </button>
+
+            <button
+                type="button"
+                v-if="selectedStop"
+                @click.stop.prevent="clearSelectedStop"
+                class="pointer-events-auto bg-slate-900 hover:bg-slate-800 text-white px-2.5 py-1 rounded-lg shadow-md flex items-center gap-1.5 text-xs font-bold transition max-w-[calc(100vw-24px)]"
+            >
+                <span class="truncate">🚏 {{ selectedStop.name }}</span>
+                <span class="text-slate-400 shrink-0">✕</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Responsive Sidebar (Desktop) / 1:1 Touch Bottom Sheet (Mobile, stacked above Follow Vehicle popup) -->
+    <aside
+        ref="mobileSheetRef"
+        :style="{
+            transform: `translate3d(0, ${sheetTranslateY}px, 0)`,
+            paddingBottom: `${sheetTranslateY}px`
+        }"
+        :class="{ 'sheet-dragging': isDraggingSheet }"
+        class="mobile-bottom-sheet bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col z-[1060] md:z-[1000] fixed md:absolute md:top-0 md:left-0 w-full md:w-96 bottom-0 md:h-full shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:shadow-[4px_0_24px_rgba(0,0,0,0.08)] rounded-t-2xl md:rounded-none"
+    >
+        <div
+            @touchstart="onSheetTouchStart"
+            @touchmove="onSheetTouchMove"
+            @touchend="onSheetTouchEnd"
+            @click="cycleMobileSheet()"
+            class="touch-none select-none cursor-grab active:cursor-grabbing shrink-0"
+        >
+            <div class="flex items-center justify-center relative pt-2.5 pb-1.5 md:hidden">
+                <div class="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
+                <button
+                    type="button"
+                    @click.stop="snapMobileSheet(mobileSheetState === 'full' ? 'half' : 'full')"
+                    @touchstart.stop
+                    aria-label="Expand or collapse panel"
+                    class="absolute right-3 top-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-bold"
+                >
+                    {{ mobileSheetState === 'full' ? '⌄' : '⌃' }}
+                </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 px-3 md:px-4 pb-2.5 md:pt-4">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                    <span class="bg-emerald-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded shrink-0">NAVETA</span>
+                    <select
+                        v-model="currentCity"
+                        @change="onCityDropdownChange"
+                        @click.stop
+                        @touchstart.stop
+                        aria-label="Select city"
+                        class="text-xs font-bold rounded-lg px-2 py-1 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer truncate flex-1 min-w-0 md:flex-initial md:max-w-[175px]"
+                    >
+                        <option value="">{{ t('allCitiesOverview') }}</option>
+                        <option v-for="city in cities" :key="city.id" :value="city.id" :disabled="!city.is_ready">
+                            {{ city.name }}{{ !city.is_ready ? ` (${t('notBuilt')})` : '' }}
+                        </option>
+                    </select>
+                </div>
+
+                <div class="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] md:text-xs font-semibold shrink-0">
+                    <button
+                        type="button"
+                        @click.stop="activeTab = 'lines'; quickDestExpanded = false"
+                        @touchstart.stop
+                        :class="activeTab === 'lines' && !quickDestExpanded ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'"
+                        class="px-2 md:px-2.5 py-1 rounded-md transition whitespace-nowrap"
+                    >{{ currentCity ? t('linesTab') : t('intercityTab') }}</button>
+                    <button
+                        type="button"
+                        @click.stop="activeTab = 'stops'; quickDestExpanded = false"
+                        @touchstart.stop
+                        :class="activeTab === 'stops' && !quickDestExpanded ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'"
+                        class="px-2 md:px-2.5 py-1 rounded-md transition whitespace-nowrap"
+                    >{{ currentCity ? t('stationsTab') : t('citiesTab') }}</button>
+                </div>
+            </div>
+        </div>
+
+        <div
+            class="px-3 md:px-4 pb-3 border-b border-slate-200 dark:border-slate-800"
+            :class="quickDestExpanded ? 'flex-1 min-h-0 flex flex-col overflow-hidden border-b-0' : 'space-y-2.5 shrink-0'"
+        >
+            <div
+                class="rounded-xl border transition-all"
+                :class="quickDestExpanded
+                    ? 'border-emerald-600 bg-emerald-50/30 dark:bg-slate-800/90 p-2.5 shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-1.5'"
+            >
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-emerald-600 font-bold text-sm pl-1.5">➔</span>
+                    <input
+                        v-model="quickDestQuery"
+                        @focus="quickDestExpanded = true; destDropdownOpen = true; if (mobileSheetState === 'peek') snapMobileSheet('half')"
+                        @input="onQuickDestInput"
+                        @keydown.enter.prevent="destDropdownOpen = false; calculateRoute()"
+                        type="text"
+                        :placeholder="currentCity ? t('whereToCityPlaceholder') : t('whereToOverviewPlaceholder')"
+                        class="w-full bg-transparent text-xs font-medium outline-none py-1"
+                    />
+                    <button
+                        type="button"
+                        v-if="quickDestQuery || quickDestExpanded"
+                        @click="clearPlannerRoute()"
+                        class="text-xs text-slate-400 hover:text-slate-600 px-1.5"
+                    >✕</button>
+                </div>
+
+                <div v-if="quickDestExpanded" class="sheet-scroll-area space-y-2.5 pt-2 mt-2 border-t border-slate-200 dark:border-slate-700 text-xs flex-1 min-h-0 pr-1 pb-4">
+                    <div class="space-y-1 relative">
+                        <div class="flex items-center justify-between text-[11px] text-slate-500 font-semibold">
+                            <span>{{ t('startFrom') }}</span>
+                            <div class="flex gap-2">
+                                <button type="button" @click="useMyGpsOrigin" class="text-emerald-600 hover:underline">{{ t('myGps') }}</button>
+                                <button type="button" @click="startMapPinPick('origin')" class="text-emerald-600 hover:underline">
+                                    {{ pickMode === 'origin' ? t('clickMap') : t('mapPin') }}
+                                </button>
+                                <button type="button" @click="swapOriginDest" class="text-slate-600 dark:text-slate-300 hover:underline">{{ t('swap') }}</button>
+                            </div>
+                        </div>
+                        <div class="relative flex items-center">
+                            <input
+                                v-model="quickOriginQuery"
+                                @focus="originDropdownOpen = true; destDropdownOpen = false"
+                                @input="onQuickOriginInput"
+                                @keydown.enter.prevent="originDropdownOpen = false; calculateRoute()"
+                                type="text"
+                                :placeholder="t('whereToCityPlaceholder')"
+                                class="w-full pl-2.5 pr-7 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-600 outline-none font-medium"
+                            />
+                            <button
+                                v-if="quickOriginQuery"
+                                type="button"
+                                @click="quickOriginQuery = ''; plannerOriginStopId = ''; plannerOriginCoords = null; plannerOriginCityId = null; plannerOriginIsCityOnly = false; originDropdownOpen = true"
+                                class="absolute right-2 text-[11px] text-slate-400 hover:text-slate-600"
+                            >✕</button>
+                        </div>
+
+                        <div
+                            v-if="originDropdownOpen && (matchingOriginCities.length > 0 || matchingOriginStops.length > 0 || plannerOriginAddressResults.length > 0)"
+                            class="sheet-scroll-area bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 max-h-44 shadow-lg"
+                        >
+                            <div
+                                v-for="cityItem in matchingOriginCities"
+                                :key="'orig-ct-' + cityItem.id"
+                                @click="chooseOriginCity(cityItem)"
+                                class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between"
+                            >
+                                <span class="font-bold text-indigo-600 dark:text-indigo-400">🏙️ {{ cityItem.name }}</span>
+                                <span class="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase">{{ t('citiesTab') }}</span>
+                            </div>
+                            <div
+                                v-for="place in plannerOriginAddressResults"
+                                :key="'orig-' + place.place_id"
+                                @click="chooseOriginAddress(place)"
+                                class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between gap-2"
+                            >
+                                <span class="truncate">📍 {{ place.display_name }}</span>
+                                <span class="text-[10px] text-slate-400 shrink-0">{{ t('placeTag') }}</span>
+                            </div>
+                            <div
+                                v-for="st in matchingOriginStops"
+                                :key="'orig-st-' + st.id"
+                                @click="chooseOriginStop(st)"
+                                class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between"
+                            >
+                                <span class="font-semibold truncate">🚏 {{ st.name }}</span>
+                                <span class="text-[10px] text-emerald-600 font-bold uppercase shrink-0">{{ t('stationTag') }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-0.5 text-[11px]">
+                        <button
+                            type="button"
+                            @click="startMapPinPick('dest')"
+                            class="px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50"
+                        >
+                            {{ pickMode === 'dest' ? t('clickDestOnMap') : t('pickDestOnMap') }}
+                        </button>
+
+                        <button
+                            type="button"
+                            @click="calculateRoute"
+                            class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition"
+                        >
+                            {{ t('getDirections') }}
+                        </button>
+                    </div>
+
+                    <div v-if="destDropdownOpen && (matchingDestCities.length > 0 || matchingDestStops.length > 0 || plannerAddressResults.length > 0)" class="sheet-scroll-area bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 max-h-48 shadow-inner">
+                        <div
+                            v-for="cityItem in matchingDestCities"
+                            :key="'ct-' + cityItem.id"
+                            @click="chooseDestCity(cityItem)"
+                            class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between"
+                        >
+                            <span class="font-bold text-indigo-600 dark:text-indigo-400">🏙️ {{ cityItem.name }}</span>
+                            <span class="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase">{{ t('citiesTab') }}</span>
+                        </div>
+                        <div
+                            v-for="st in matchingDestStops"
+                            :key="'st-' + st.id"
+                            @click="chooseDestStop(st)"
+                            class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between"
+                        >
+                            <span class="font-semibold">🚏 {{ st.name }}</span>
+                            <span class="text-[10px] text-emerald-600 font-bold uppercase">{{ t('stationTag') }}</span>
+                        </div>
+                        <div
+                            v-for="place in plannerAddressResults"
+                            :key="place.place_id"
+                            @click="chooseDestAddress(place)"
+                            class="p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between gap-2"
+                        >
+                            <span class="truncate">📍 {{ place.display_name }}</span>
+                            <span class="text-[10px] text-slate-400 shrink-0">{{ t('placeTag') }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Route Planner Loading Skeleton -->
+                    <div v-if="plannerLoading" class="space-y-2 pt-1">
+                        <div class="flex items-center gap-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span class="w-3 h-3 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
+                            <span>{{ t('findingPaths') }}</span>
+                        </div>
+                        <div v-for="n in 2" :key="'plan-skel-' + n" class="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-1.5">
+                                    <div class="h-4 w-10 rounded shimmer-block"></div>
+                                    <div class="h-4 w-12 rounded shimmer-block"></div>
+                                </div>
+                                <div class="h-4 w-14 rounded shimmer-block"></div>
+                            </div>
+                            <div class="h-3 w-36 rounded shimmer-block"></div>
+                        </div>
+                    </div>
+
+                    <div v-if="plannerError" class="p-2 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-[11px]">
+                        {{ plannerError }}
+                    </div>
+
+                    <div v-if="plannerOptions.length > 1" class="space-y-1.5">
+                        <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            {{ t('suggestedRoutesTitle') }}
+                        </div>
+                        <div class="space-y-1.5">
+                            <button
+                                v-for="(opt, idx) in plannerOptions"
+                                :key="idx"
+                                type="button"
+                                @click="selectPlannerOption(idx)"
+                                class="w-full p-2.5 rounded-lg border text-left transition space-y-1.5"
+                                :class="selectedOptionIndex === idx
+                                    ? 'bg-emerald-600/10 dark:bg-emerald-950/50 border-emerald-600 ring-1 ring-emerald-600'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-emerald-400'"
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="flex items-center gap-1 flex-wrap min-w-0">
+                                        <span class="text-[10px] font-extrabold text-slate-400 tabular-nums mr-0.5">#{{ idx + 1 }}</span>
+                                        <template v-for="(ln, lIdx) in opt.lineNames" :key="lIdx">
+                                            <span v-if="lIdx > 0" class="text-[10px] text-slate-400 font-bold">→</span>
+                                            <span
+                                                class="px-1.5 py-0.5 rounded text-white font-extrabold text-[10px] leading-tight whitespace-nowrap"
+                                                :style="{ backgroundColor: classifyRoute(ln).color }"
+                                            >
+                                                {{ ln }}
+                                            </span>
+                                        </template>
+                                    </div>
+                                    <span class="text-xs font-extrabold tabular-nums shrink-0 text-slate-800 dark:text-slate-100">
+                                        {{ formatDuration(opt.mlEtaMinutes) }}
+                                    </span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2 text-[11px]">
+                                    <div v-if="opt.departureTime && opt.arrivalTime" class="font-semibold text-slate-600 dark:text-slate-300 tabular-nums flex items-center gap-1.5 flex-wrap">
+                                        <span>🕒 {{ opt.departureTime }} ➔ {{ opt.arrivalTime }}</span>
+                                        <span v-if="opt.isNextDay" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[9px] font-bold uppercase leading-none">
+                                            {{ t('tomorrowTag') }}
+                                        </span>
+                                    </div>
+                                    <span v-else></span>
+                                    <span
+                                        v-if="opt.isDirect"
+                                        class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[9px] font-extrabold uppercase shrink-0"
+                                    >
+                                        {{ t('directTag') }}
+                                    </span>
+                                    <span
+                                        v-else
+                                        class="text-[10px] font-semibold text-slate-500 shrink-0"
+                                    >
+                                        {{ opt.transfersCount }} {{ opt.transfersCount === 1 ? t('transferSingle') : t('transferPlural') }}
+                                    </span>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="plannerResult" class="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-slate-700 space-y-2.5">
+                        <div class="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                            <div>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[10px] font-bold uppercase text-emerald-600">
+                                        {{ plannerResult.transfersCount === 0 ? t('directNoTransfer') : plannerResult.transfersCount + ' ' + (plannerResult.transfersCount === 1 ? t('transferUpperSingle') : t('transferUpperPlural')) }}
+                                    </span>
+                                    <span v-if="plannerResult.isNextDay" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[9px] font-extrabold uppercase">
+                                        {{ t('tomorrowTag') }}
+                                    </span>
+                                </div>
+                                <div v-if="plannerResult.departureTime && plannerResult.arrivalTime" class="text-sm font-extrabold tabular-nums mt-0.5 flex items-center gap-1.5">
+                                    <span>{{ plannerResult.departureTime }} ➔ {{ plannerResult.arrivalTime }}</span>
+                                    <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                        ({{ formatDuration(plannerResult.mlEtaMinutes) }})
+                                    </span>
+                                </div>
+                                <div v-else class="text-sm font-extrabold tabular-nums">
+                                    {{ formatDuration(plannerResult.mlEtaMinutes) }}
+                                </div>
+                                <div class="text-[11px] text-slate-500">
+                                    {{ plannerResult.stops.length }} {{ t('stopsCount') }}
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <span v-if="plannerResult.walkMeters > 0" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded">
+                                    🚶 +{{ formatWalkMins(plannerResult.walkMeters) }} {{ t('minWalk') }}
+                                </span>
+                                <button
+                                    type="button"
+                                    @click="clearPlannerRoute()"
+                                    class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-slate-600 dark:text-slate-300 hover:text-rose-600 text-[11px] font-bold transition"
+                                >
+                                    {{ t('deselect') }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div
+                                v-for="(leg, lIdx) in plannerResult.legs"
+                                :key="lIdx"
+                                class="rounded-lg p-2 border text-xs space-y-1.5"
+                                :style="{
+                                    borderColor: leg.color + '55',
+                                    backgroundColor: leg.type === 'walk' ? 'rgba(100,116,139,0.08)' : (leg.color + '10')
+                                }"
+                            >
+                                <template v-if="leg.type === 'walk'">
+                                    <div class="flex items-center justify-between font-semibold text-slate-600 dark:text-slate-300">
+                                        <span>🚶 {{ t('walkTransfer') }} (~{{ getLegWalkMins(leg) }} min)</span>
+                                        <span v-if="leg.departure_time && leg.arrival_time" class="text-[10px] font-bold tabular-nums text-slate-500">
+                                            {{ leg.departure_time }} ➔ {{ leg.arrival_time }}
+                                        </span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-400">
+                                        {{ leg.stops[0].name }} ➔ {{ leg.stops[leg.stops.length - 1].name }}
+                                    </div>
+                                </template>
+
+                                <template v-else>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span
+                                                @click="selectLineFromStop(leg.route_name)"
+                                                class="px-2 py-0.5 rounded text-white font-extrabold text-xs cursor-pointer shadow-sm"
+                                                :style="{ backgroundColor: leg.color }"
+                                            >
+                                                {{ leg.route_name }}
+                                            </span>
+                                            <template v-if="leg.alternative_lines && leg.alternative_lines.length > 1">
+                                                <span class="text-[10px] text-slate-400">{{ t('orLabel') }}</span>
+                                                <span
+                                                    v-for="alt in leg.alternative_lines.filter(a => a !== leg.route_name).slice(0, 3)"
+                                                    :key="alt"
+                                                    @click="selectLineFromStop(alt)"
+                                                    class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-[10px] cursor-pointer"
+                                                >
+                                                    {{ alt }}
+                                                </span>
+                                            </template>
+                                        </div>
+                                        <div class="text-right shrink-0">
+                                            <div v-if="leg.departure_time && leg.arrival_time" class="text-[11px] font-extrabold tabular-nums text-slate-800 dark:text-slate-100">
+                                                {{ leg.departure_time }} ➔ {{ leg.arrival_time }}
+                                            </div>
+                                            <div class="text-[10px] font-bold" :style="{ color: leg.color }">
+                                                {{ leg.duration_minutes ? formatDuration(leg.duration_minutes) + ' • ' : '' }}{{ leg.stops.length - 1 }} {{ leg.stops.length - 1 === 1 ? t('stopSingle') : t('stopsCount') }}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="pl-2 border-l-2 space-y-1 text-[11px]" :style="{ borderColor: leg.color }">
+                                        <div @click="selectStop(leg.stops[0])" class="font-semibold cursor-pointer hover:underline">
+                                            🟢 {{ t('boardLabel') }} {{ leg.stops[0].name }}
+                                            <span v-if="leg.departure_time" class="text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">({{ leg.departure_time }})</span>
+                                        </div>
+                                        <div v-if="leg.stops.length > 2" class="text-[10px] text-slate-400 pl-2">
+                                            • {{ leg.stops.slice(1, -1).map(s => s.name).join(' → ') }}
+                                        </div>
+                                        <div @click="selectStop(leg.stops[leg.stops.length - 1])" class="font-semibold cursor-pointer hover:underline">
+                                            {{ lIdx < plannerResult.legs.length - 1 ? `🔄 ${t('swapAtLabel')} ` : `🏁 ${t('arriveLabel')} ` }}
+                                            {{ leg.stops[leg.stops.length - 1].name }}
+                                            <span v-if="leg.arrival_time" class="text-slate-600 dark:text-slate-300 font-bold tabular-nums">({{ leg.arrival_time }})</span>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="!quickDestExpanded" class="relative">
+                <input
+                    v-model="searchQuery"
+                    @keydown.enter.prevent
+                    type="text"
+                    :placeholder="activeTab === 'lines' ? t('filterLinesPlaceholder') : (currentCity ? t('filterStationsPlaceholder') : t('filterCitiesPlaceholder'))"
+                    class="w-full pl-3 pr-8 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-emerald-600 outline-none"
+                />
+                <button type="button" v-if="searchQuery" @click="searchQuery = ''" class="absolute right-2.5 top-1.5 text-xs text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+        </div>
+
+        <div v-if="activeTab === 'lines' && !quickDestExpanded" class="sheet-scroll-area flex-1 min-h-0 p-3.5 space-y-3">
+            <template v-if="!selectedLine || !selectedLine.name">
+                <!-- Lines Skeleton State -->
+                <template v-if="isInitialLoading && allLines.length === 0">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <div class="h-6 w-14 rounded shimmer-block"></div>
+                            <div class="h-6 w-14 rounded shimmer-block"></div>
+                            <div class="h-6 w-16 rounded shimmer-block"></div>
+                            <div class="h-6 w-14 rounded shimmer-block"></div>
+                        </div>
+                        <div class="h-6 w-20 rounded shimmer-block ml-auto"></div>
+                    </div>
+
+                    <div class="divide-y divide-slate-100 dark:divide-slate-800 pt-1">
+                        <div v-for="n in 10" :key="'line-skel-' + n" class="flex items-center justify-between py-2.5 px-2">
+                            <div class="flex items-center gap-3 flex-1 min-w-0">
+                                <div class="w-[52px] h-[34px] rounded-lg shimmer-block shrink-0"></div>
+                                <div class="space-y-2 flex-1">
+                                    <div class="h-3 rounded shimmer-block" :style="{ width: (52 + (n % 4) * 11) + '%' }"></div>
+                                    <div class="h-2.5 w-20 rounded shimmer-block"></div>
+                                </div>
+                            </div>
+                            <div class="h-5 w-16 rounded shimmer-block shrink-0 ml-2"></div>
+                        </div>
+                    </div>
+                </template>
+
+                <template v-else>
+                    <!-- Wrapped Category Pills with Per-Category Vehicle Counts -->
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+                        <button
+                            type="button"
+                            @click="lineCategoryFilter = 'all'"
+                            :class="lineCategoryFilter === 'all' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                            class="px-2 py-1 rounded whitespace-nowrap transition"
+                        >{{ t('filterAll') }} ({{ vehicleCountsByCategory.all }})</button>
+
+                        <template v-if="currentCity">
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'bus'"
+                                :class="lineCategoryFilter === 'bus' ? 'bg-[#059669] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterBus') }} ({{ vehicleCountsByCategory.bus }})</button>
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'trolley'"
+                                :class="lineCategoryFilter === 'trolley' ? 'bg-[#0284c7] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterTrolley') }} ({{ vehicleCountsByCategory.trolley }})</button>
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'tram'"
+                                :class="lineCategoryFilter === 'tram' ? 'bg-[#d97706] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterTram') }} ({{ vehicleCountsByCategory.tram }})</button>
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'metro'"
+                                :class="lineCategoryFilter === 'metro' ? 'bg-[#7c3aed] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterMetropolitan') }} ({{ vehicleCountsByCategory.metro }})</button>
+                        </template>
+                        <template v-else>
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'coach'"
+                                :class="lineCategoryFilter === 'coach' ? 'bg-[#4f46e5] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterIntercityBuses') }} ({{ vehicleCountsByCategory.coach }})</button>
+                            <button
+                                type="button"
+                                @click="lineCategoryFilter = 'train'"
+                                :class="lineCategoryFilter === 'train' ? 'bg-[#dc2626] text-white shadow-sm' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'"
+                                class="px-2 py-1 rounded whitespace-nowrap transition"
+                            >{{ t('filterTrains') }} ({{ vehicleCountsByCategory.train }})</button>
+                        </template>
+
+                        <select v-model="lineSortBy" class="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded outline-none text-xs ml-auto shrink-0 cursor-pointer">
+                            <option value="active">{{ t('sortLiveFirst') }}</option>
+                            <option value="number">{{ t('sortByCode') }}</option>
+                        </select>
+                    </div>
+
+                    <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                        <div
+                            v-for="line in allLines.slice(0, 150)"
+                            :key="line.name"
+                            @click="selectLine(line)"
+                            class="py-2.5 px-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer flex items-center justify-between rounded-lg transition"
+                        >
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span
+                                    class="font-badge rounded-lg inline-flex items-center justify-center text-white font-extrabold tracking-tight shrink-0 shadow-sm px-2 tabular-nums whitespace-nowrap"
+                                    :class="(line.name || '').length > 4 ? 'text-xs' : 'text-sm'"
+                                    :style="{ backgroundColor: line.color, minWidth: '52px', width: 'auto', height: '34px' }"
+                                >
+                                    {{ line.name }}
+                                </span>
+                                <div class="truncate">
+                                    <div class="text-xs font-semibold truncate">{{ line.route }}</div>
+                                    <div class="text-[11px] text-slate-500">{{ translateCategory(line.category) }}</div>
+                                </div>
+                            </div>
+                            <div class="shrink-0 ml-2">
+                                <span
+                                    class="px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums"
+                                    :class="line.activeCount > 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'"
+                                >
+                                    {{ line.activeCount }} {{ t('activeVehiclesPill') }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </template>
+
+            <template v-else>
+                <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                    <button type="button" @click="clearSelectedLine" class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+                        {{ t('allLinesBack') }}
+                    </button>
+                    <button type="button" @click="clearSelectedLine" class="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+                        {{ t('deselect') }}
+                    </button>
+                </div>
+
+                <div class="p-3 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center gap-3">
+                    <div
+                        class="font-badge rounded-lg inline-flex items-center justify-center text-white font-extrabold tracking-tight shrink-0 shadow-sm px-2.5 tabular-nums whitespace-nowrap"
+                        :class="(selectedLine.name || '').length > 4 ? 'text-xs' : 'text-base'"
+                        :style="{ backgroundColor: selectedLine.color, minWidth: '54px', width: 'auto', height: '40px' }"
+                    >
+                        {{ selectedLine.name }}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="text-xs font-bold truncate">{{ selectedLine.route }}</div>
+                        <div class="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                            {{ translateCategory(selectedLine.category) }} • {{ selectedLine.activeCount }} {{ t('vehiclesOnRoute') }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-medium">
+                    <button type="button" @click="selectedLineSubTab = 'stops'" :class="selectedLineSubTab === 'stops' ? 'bg-white dark:bg-slate-900 text-emerald-600 shadow-sm' : 'text-slate-500'" class="py-1.5 rounded">
+                        {{ t('stationsOnLine') }} ({{ selectedLineStops.length }})
+                    </button>
+                    <button type="button" @click="selectedLineSubTab = 'timetable'" :class="selectedLineSubTab === 'timetable' ? 'bg-white dark:bg-slate-900 text-emerald-600 shadow-sm' : 'text-slate-500'" class="py-1.5 rounded">
+                        {{ t('timetableTab') }}
+                    </button>
+                </div>
+
+                <div v-if="selectedLineSubTab === 'stops'">
+                    <!-- Line Stops Timeline Skeleton -->
+                    <div v-if="loadingLineDetails" class="relative pl-4 border-l-2 border-emerald-500/40 space-y-3 ml-2 pt-2">
+                        <div v-for="n in 7" :key="'line-stop-skel-' + n" class="relative flex items-center justify-between p-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/50 animate-pulse absolute -left-[22px]"></span>
+                            <div class="h-3 rounded shimmer-block" :style="{ width: (45 + (n % 3) * 14) + '%' }"></div>
+                            <div class="flex items-center gap-1.5">
+                                <div class="h-4 w-12 rounded shimmer-block"></div>
+                                <div class="h-4 w-14 rounded shimmer-block"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-else-if="selectedLineStops.length === 0" class="text-xs text-center py-6 text-slate-400">
+                        {{ t('noStationsMapped') }}
+                    </div>
+                    <div v-else class="relative pl-4 border-l-2 border-emerald-600 space-y-2 ml-2 pt-1">
+                        <div
+                            v-for="(st, idx) in selectedLineStops"
+                            :key="st.id"
+                            class="relative flex items-center justify-between p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                            <span class="w-2.5 h-2.5 rounded-full bg-white dark:bg-slate-900 border-2 border-emerald-600 absolute -left-[22px]"></span>
+                            <span @click="selectStop(st)" class="text-xs font-medium cursor-pointer hover:text-emerald-600 flex-1 truncate">
+                                {{ idx + 1 }}. {{ st.name }}
+                            </span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button
+                                    type="button"
+                                    @click="openTimetableForStop(st)"
+                                    class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                                >
+                                    {{ t('scheduleBtn') }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="selectStop(st)"
+                                    class="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                                >
+                                    {{ t('liveEtasBtn') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-else class="space-y-2.5">
+                    <div class="p-2.5 rounded-lg bg-emerald-50/60 dark:bg-slate-800 border border-emerald-200 dark:border-slate-700 space-y-1.5">
+                        <label class="text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-400 block">
+                            {{ t('departuresFromStation') }}
+                        </label>
+                        <select
+                            v-if="selectedLineStops.length > 0"
+                            v-model="timetableStopId"
+                            class="w-full p-1.5 text-xs rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold outline-none"
+                        >
+                            <option v-for="(st, idx) in selectedLineStops" :key="st.id" :value="String(st.id)">
+                                {{ t('stopPrefix') }} #{{ idx + 1 }}: {{ st.name }}
+                            </option>
+                        </select>
+                        <div v-else class="text-xs font-semibold">
+                            {{ currentTimetableStationName }}
+                        </div>
+                    </div>
+
+                    <div class="flex justify-between items-center text-xs">
+                        <span class="text-slate-500">{{ t('stationPrefix') }} <b>{{ currentTimetableStationName }}</b></span>
+                        <div class="flex gap-1">
+                            <button type="button" @click="timetableDayType = 'weekday'" :class="timetableDayType === 'weekday' ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'" class="px-2 py-0.5 rounded text-[11px] font-medium">{{ t('weekdayBtn') }}</button>
+                            <button type="button" @click="timetableDayType = 'weekend'" :class="timetableDayType === 'weekend' ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'" class="px-2 py-0.5 rounded text-[11px] font-medium">{{ t('weekendBtn') }}</button>
+                        </div>
+                    </div>
+
+                    <div class="divide-y divide-slate-100 dark:divide-slate-800 text-xs tabular-nums">
+                        <div
+                            v-for="row in generatedTimetable"
+                            :key="row.hour"
+                            class="py-1.5 flex items-center gap-3"
+                            :class="row.isCurrentHour ? 'bg-emerald-50 dark:bg-emerald-950/40 px-2 rounded font-semibold' : ''"
+                        >
+                            <span class="w-8 font-bold text-emerald-700 dark:text-emerald-400">{{ row.hour }}:00</span>
+                            <div class="flex flex-wrap gap-1.5 flex-1">
+                                <span v-for="m in row.minutes" :key="m" class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px]">
+                                    {{ row.hour }}:{{ m }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <div v-if="activeTab === 'stops' && !quickDestExpanded" class="sheet-scroll-area flex-1 min-h-0 p-3.5 space-y-3">
+            <template v-if="!currentCity && !selectedStop">
+                <div class="space-y-2">
+                    <button
+                        v-for="city in cities"
+                        :key="city.id"
+                        type="button"
+                        :disabled="!city.is_ready"
+                        @click="selectCity(city.id, { fly: true })"
+                        class="w-full p-3 rounded-xl border text-left flex items-center justify-between transition"
+                        :class="city.is_ready
+                            ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-500 hover:bg-emerald-50/40 dark:hover:bg-slate-800 cursor-pointer'
+                            : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800/60 opacity-55 cursor-not-allowed'"
+                    >
+                        <div class="flex items-center gap-2.5">
+                            <span
+                                class="w-2.5 h-2.5 rounded-full shrink-0"
+                                :class="!city.is_ready ? 'bg-slate-400' : (city.has_live_tracking ? 'bg-emerald-500' : 'bg-sky-400')"
+                            ></span>
+                            <div>
+                                <div class="text-xs font-bold">{{ city.name }}</div>
+                                <div class="text-[11px] text-slate-400">
+                                    {{ !city.is_ready ? t('datasetNotBuilt') : (city.has_live_tracking ? t('liveGpsTimetable') : t('scheduledTimetableSim')) }}
+                                </div>
+                            </div>
+                        </div>
+                        <span v-if="city.is_ready" class="text-xs font-bold text-emerald-600 dark:text-emerald-400">{{ t('exploreCity') }}</span>
+                    </button>
+                </div>
+            </template>
+
+            <template v-else-if="selectedStop">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                    <button type="button" @click="clearSelectedStop" class="text-xs font-semibold text-emerald-600 hover:underline">{{ t('allStationsBack') }}</button>
+                    <div class="flex items-center gap-3">
+                        <button type="button" @click="refreshCurrentStop" class="text-xs text-slate-500 hover:text-emerald-600">{{ t('refreshBtn') }}</button>
+                        <button type="button" @click="clearSelectedStop" class="text-xs text-slate-500 hover:text-slate-800">{{ t('deselect') }}</button>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded-lg bg-slate-900 text-white space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">{{ t('selectedStationLabel') }}</div>
+                            <div class="text-sm font-bold mt-0.5 break-words">{{ selectedStop.name }}</div>
+                        </div>
+                        <button
+                            type="button"
+                            @click="chooseOriginStop(selectedStop); quickDestExpanded = true"
+                            class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold shrink-0"
+                        >
+                            {{ t('routeFromHere') }}
+                        </button>
+                    </div>
+
+                    <div v-if="uniqueStopLines.length > 0" class="pt-1 border-t border-slate-800">
+                        <div class="text-[10px] text-slate-400 uppercase font-semibold mb-1">{{ t('linesStoppingHere') }}</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                v-for="eta in uniqueStopLines"
+                                :key="'badge-' + eta.route_name"
+                                @click="selectLineFromStop(eta.route_name)"
+                                class="px-2 py-0.5 rounded text-white font-bold text-xs shadow-sm"
+                                :style="{ backgroundColor: classifyRoute(eta.route_name).color }"
+                            >
+                                {{ eta.route_name }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Station Arrivals Skeleton -->
+                <div v-if="loadingStopEtas" class="divide-y divide-slate-100 dark:divide-slate-800 pt-1">
+                    <div v-for="n in 5" :key="'eta-skel-' + n" class="py-2.5 px-2 flex items-center justify-between">
+                        <div class="flex items-center gap-2.5 flex-1">
+                            <div class="w-12 h-[30px] rounded-lg shimmer-block shrink-0"></div>
+                            <div class="space-y-1.5 flex-1">
+                                <div class="h-3 w-24 rounded shimmer-block"></div>
+                                <div class="h-2.5 w-32 rounded shimmer-block"></div>
+                            </div>
+                        </div>
+                        <div class="h-4 w-12 rounded shimmer-block"></div>
+                    </div>
+                </div>
+
+                <div v-else-if="stopEtas.length === 0" class="text-xs text-center py-6 text-slate-400">
+                    {{ t('noVehiclesScheduled') }}
+                </div>
+
+                <div v-else class="divide-y divide-slate-100 dark:divide-slate-800">
+                    <div
+                        v-for="(eta, i) in stopEtas"
+                        :key="i"
+                        @click="selectLineFromStop(eta.route_name)"
+                        class="py-2.5 px-2 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded"
+                    >
+                        <div class="flex items-center gap-2.5">
+                            <span
+                                class="font-badge px-2 rounded-lg inline-flex items-center justify-center text-white font-extrabold text-xs tracking-tight shrink-0 shadow-sm tabular-nums whitespace-nowrap"
+                                :style="{ backgroundColor: classifyRoute(eta.route_name).color, minWidth: '48px', width: 'auto', height: '30px' }"
+                            >
+                                {{ eta.route_name }}
+                            </span>
+                            <div>
+                                <div class="text-xs font-semibold flex items-center gap-1.5">
+                                    <span>{{ eta.route_name }}</span>
+                                    <span
+                                        v-if="eta.direction_id !== null && eta.direction_id !== undefined"
+                                        class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase leading-none"
+                                        :class="Number(eta.direction_id) === 1 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'"
+                                    >
+                                        {{ Number(eta.direction_id) === 1 ? t('dirRetur') : t('dirTur') }}
+                                    </span>
+                                </div>
+                                <div class="text-[10px] text-slate-400">{{ translateCategory(classifyRoute(eta.route_name).category) }} • {{ t('clickForSchedule') }}</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-bold tabular-nums" :class="eta.eta_minutes === 0 ? 'text-emerald-600' : 'text-slate-700 dark:text-slate-200'">
+                            {{ eta.eta_minutes === 0 ? t('dueNow') : (typeof eta.eta_minutes === 'number' ? `${eta.eta_minutes} min` : (eta.eta_minutes === 'Scheduled' ? t('scheduledLabel') : eta.eta_minutes)) }}
+                        </span>
+                    </div>
+                </div>
+            </template>
+
+            <template v-else>
+                <!-- Stations List Skeleton -->
+                <div v-if="isInitialLoading && filteredStops.length === 0" class="divide-y divide-slate-100 dark:divide-slate-800 pt-1">
+                    <div v-for="n in 10" :key="'stop-skel-' + n" class="flex items-center justify-between py-2.5 px-2">
+                        <div class="flex items-center gap-2.5 flex-1">
+                            <div class="w-4 h-4 rounded-full shimmer-block shrink-0"></div>
+                            <div class="h-3.5 rounded shimmer-block" :style="{ width: (48 + (n % 4) * 10) + '%' }"></div>
+                        </div>
+                        <div class="h-3 w-16 rounded shimmer-block shrink-0"></div>
+                    </div>
+                </div>
+
+                <div v-else class="divide-y divide-slate-100 dark:divide-slate-800">
+                    <div
+                        v-for="stop in filteredStops"
+                        :key="stop.id"
+                        @click="selectStop(stop)"
+                        class="py-2.5 px-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer flex items-center justify-between text-xs rounded"
+                    >
+                        <span class="font-medium">🚏 {{ stop.name }}</span>
+                        <span class="text-slate-400">{{ t('linesAndEtas') }}</span>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </aside>
+
+    <!-- Floating Vehicle Inspector Card -->
+    <div
+        v-if="inspectedBus"
+        class="fixed z-[1050] left-3 right-3 bottom-[88px] md:left-auto md:right-3 md:bottom-4 md:w-80 bg-white dark:bg-slate-900 p-3.5 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3"
+    >
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span
+                    class="font-badge px-2.5 rounded-lg inline-flex items-center justify-center text-white font-extrabold text-sm tracking-tight shrink-0 shadow-sm tabular-nums whitespace-nowrap"
+                    :style="{ backgroundColor: inspectedBus.color || '#059669', minWidth: '48px', width: 'auto', height: '32px' }"
+                >
+                    {{ inspectedBus.routeName }}
+                </span>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold flex items-center gap-1.5">
+                        <span class="truncate">{{ inspectedBus.routeName }}</span>
+                        <span
+                            class="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide leading-none shrink-0"
+                            :class="inspectedBus.directionId === 1 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'"
+                        >
+                            {{ inspectedBus.direction }}
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 truncate">{{ inspectedBus.rawCategory ? translateCategory(inspectedBus.rawCategory) : inspectedBus.category }} • ID: {{ inspectedBus.vehicleCode }}</div>
+                </div>
+            </div>
+            <button type="button" @click="closeBusInspector" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm px-1 shrink-0">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-center bg-slate-100 dark:bg-slate-800 p-2 rounded-lg text-xs items-center">
+            <div>
+                <div class="text-[10px] text-slate-400">{{ t('speedLabel') }}</div>
+                <div class="font-semibold tabular-nums">{{ inspectedBus.speedKmh }} km/h</div>
+            </div>
+            <div>
+                <div class="text-[10px] text-slate-400">{{ t('statusLabel') }}</div>
+                <div class="font-semibold text-emerald-600 text-[11px] leading-tight break-words">{{ inspectedBus.status }}</div>
+            </div>
+        </div>
+
+        <div class="flex gap-2">
+            <button
+                type="button"
+                @click="toggleFollowBus(inspectedBus)"
+                class="flex-1 py-1.5 rounded-lg text-xs font-semibold transition"
+                :class="followingBusId === inspectedBus.id ? 'bg-amber-600 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'"
+            >
+                {{ followingBusId === inspectedBus.id ? t('unfollowVehicle') : t('followVehicle') }}
+            </button>
+            <button
+                type="button"
+                @click="closeBusInspector"
+                class="py-1.5 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium"
+            >
+                {{ t('closeBtn') }}
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script type="module" src="./js/app.js"></script>
 </body>
 </html>

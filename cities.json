@@ -1,0 +1,283 @@
+{
+  "cluj": {
+    "name": "Cluj-Napoca",
+    "gtfs_static_url": "https://external.gtfs.ro/cluj/CLUJ.zip",
+    "vehicle_positions_url": "https://cluj-rt-feed.gtfs.ro/vehiclePositions",
+    "trip_updates_url": "https://cluj-rt-feed.gtfs.ro/tripUpdates",
+    "timezone": "Europe/Bucharest",
+    "center": [46.7712, 23.6236],
+    "zoom": 13
+  },
+  "iasi": {
+    "name": "Iași",
+    "gtfs_static_url": "https://external.gtfs.ro/iasi/IASI.zip",
+    "vehicle_positions_url": "https://iasi-rt-feed.gtfs.ro/vehiclePositions",
+    "trip_updates_url": "https://iasi-rt-feed.gtfs.ro/tripUpdates",
+    "timezone": "Europe/Bucharest",
+    "center": [47.1585, 27.6014],
+    "zoom": 13
+  },
+  "bucharest": {
+    "name": "Bucharest",
+    "gtfs_static_url": "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip",
+    "vehicle_positions_url": "https://gtfs.tpbi.ro/api/gtfs-rt/vehiclePositions",
+    "trip_updates_url": "https://gtfs.tpbi.ro/api/gtfs-rt/tripUpdates",
+    "timezone": "Europe/Bucharest",
+    "center": [44.4268, 26.1025],
+    "zoom": 12
+  },
+  "botosani": {
+    "name": "Botoșani",
+    "gtfs_static_url": "https://gtfs.opendev.ro/GTFS-332.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.7487, 26.6695],
+    "zoom": 13
+  },
+  "suceava": {
+    "name": "Suceava",
+    "gtfs_static_url": "https://gtfs.opendev.ro/GTFS-328.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.6514, 26.2556],
+    "zoom": 13
+  },
+  "arad": {
+    "name": "Arad",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-arad.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [46.1866, 21.3123],
+    "zoom": 13
+  },
+  "bistrita": {
+    "name": "Bistrița",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-bistrita.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.1332, 24.5001],
+    "zoom": 13
+  },
+  "braila": {
+    "name": "Brăila",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-braila.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.2692, 27.9575],
+    "zoom": 13
+  },
+  "calarasi": {
+    "name": "Călărași",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-calarasi.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [44.2038, 27.3175],
+    "zoom": 13
+  },
+  "constanta": {
+    "name": "Constanța",
+    "gtfs_static_url": "https://external.gtfs.ro/constanta/CONSTANTA.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [44.1598, 28.6348],
+    "zoom": 13
+  },
+  "craiova": {
+    "name": "Craiova",
+    "gtfs_static_url": "https://external.gtfs.ro/craiova/CRAIOVA.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [44.3302, 23.7949],
+    "zoom": 13
+  },
+  "dej": {
+    "name": "Dej",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-dej.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.1422, 23.8758],
+    "zoom": 13
+  },
+  "medias": {
+    "name": "Mediaș",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-medias.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [46.1667, 24.3500],
+    "zoom": 13
+  },
+  "oradea": {
+    "name": "Oradea",
+    "gtfs_static_url": "https://external.gtfs.ro/oradea/ORADEA.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.0465, 21.9189],
+    "zoom": 13
+  },
+  "satumare": {
+    "name": "Satu Mare",
+    "gtfs_static_url": "https://external.gtfs.ro/satumare/SATUMARE.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.7927, 22.8859],
+    "zoom": 13
+  },
+  "sinaia": {
+    "name": "Sinaia",
+    "gtfs_static_url": "https://external.gtfs.ro/sinaia/SINAIA.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.3514, 25.5528],
+    "zoom": 13
+  },
+  "tulcea": {
+    "name": "Tulcea",
+    "gtfs_static_url": "https://external.gtfs.ro/cities/ro-tulcea.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.1789, 28.8075],
+    "zoom": 13
+  },
+  "zalau": {
+    "name": "Zalău",
+    "gtfs_static_url": "https://external.gtfs.ro/zalau/ZALAU.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [47.1950, 23.0550],
+    "zoom": 13
+  },
+  "focsani": {
+    "name": "Focșani",
+    "gtfs_static_url": "https://tpfocsani.ro/images/gtfs/GTFS.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.6967, 27.1833],
+    "zoom": 13
+  },
+  "sibiu": {
+    "name": "Sibiu",
+    "gtfs_static_url": "https://tursib.ro/trasee/gtfs",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.7983, 24.1256],
+    "zoom": 13
+  },
+  "odorheiusecuiesc": {
+    "name": "Odorheiu Secuiesc",
+    "gtfs_static_url": "http://gtfs.opendev.ro/GTFS-320.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [46.3025, 25.2958],
+    "zoom": 13
+  },
+  "ploiesti": {
+    "name": "Ploiești",
+    "gtfs_static_url": "https://gtfs.opendev.ro/GTFS-305.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [44.9392, 26.0244],
+    "zoom": 13
+  },
+  "ramnicusarat": {
+    "name": "Râmnicu Sărat",
+    "gtfs_static_url": "http://gtfs.opendev.ro/GTFS-322.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.3833, 27.0500],
+    "zoom": 13
+  },
+  "resita": {
+    "name": "Reșița",
+    "gtfs_static_url": "https://gtfs.opendev.ro/GTFS-300.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.2975, 21.8903],
+    "zoom": 13
+  },
+  "targoviste": {
+    "name": "Târgoviște",
+    "gtfs_static_url": "https://gtfs.opendev.ro/GTFS-306.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [44.9292, 25.4578],
+    "zoom": 13
+  },
+  "brasov": {
+    "name": "Brașov",
+    "gtfs_static_url": "https://github.com/szjozsef/osm2gtfs/raw/refs/heads/master/output/gtfs/ro-ratbv.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.6427, 25.5887],
+    "zoom": 13
+  },
+  "buzau": {
+    "name": "Buzău",
+    "gtfs_static_url": "https://github.com/Andrei7506238/Buzau-Transit-Open-GTFS/releases/download/gtfs-latest/buzau-gtfs.zip",
+    "vehicle_positions_url": "https://gtfsagent.transportpublic.ro/transbus/vehiclePositions",
+    "trip_updates_url": "https://gtfsagent.transportpublic.ro/transbus/tripUpdates",
+    "timezone": "Europe/Bucharest",
+    "center": [45.1500, 26.8333],
+    "zoom": 13
+  },
+  "timisoara": {
+    "name": "Timișoara",
+    "gtfs_static_url": "https://smtt.ro/transit/gtfs/maps/smtt-timisoara-ro.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.7489, 21.2087],
+    "zoom": 13
+  },
+  "vrancea": {
+    "name": "Vrancea",
+    "gtfs_static_url": "https://cjvrancea.ro/gtfs.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.8000, 27.0000],
+    "zoom": 10
+  },
+  "galati": {
+    "name": "Galați",
+    "gtfs_static_url": "https://codeberg.org/rapiteanu/public-transport/releases/download/gtfs-transurb/gtfs-transurb.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [45.4353, 28.0080],
+    "zoom": 13
+  },
+  "intercity": {
+    "name": "Intercity (Trains & Busses)",
+    "gtfs_static_url": "",
+    "rail_gtfs_url": "https://jbb.ghsq.de/gtfs/ro-railway.gtfs.zip",
+    "vehicle_positions_url": "",
+    "trip_updates_url": "",
+    "timezone": "Europe/Bucharest",
+    "center": [46.2, 25.5],
+    "zoom": 7,
+    "is_intercity": true
+  }
+}

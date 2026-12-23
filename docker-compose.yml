@@ -1,12 +1,62 @@
-version: '3.8'
-
 services:
-  osrm-bus:
-    image: osrm/osrm-backend:latest
+  osrm-backend:
+    image: ghcr.io/project-osrm/osrm-backend:latest
     container_name: osrm-bus-backend
     restart: always
     ports:
       - "5000:5000"
     volumes:
       - ./data/osrm:/data
-    command: "osrm-routed --algorithm mld /data/cluj.osrm --cors"
+    command: "osrm-routed --algorithm mld /data/romania.osrm"
+
+  fastapi-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: transit-api
+    restart: always
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./cities.json:/app/cities.json
+      - ./data:/app/data
+    # Single worker: each one would run its own live poller.
+    command: "uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    depends_on:
+      - osrm-backend
+
+  gtfs-updater:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: transit-etl-updater
+    restart: always
+    volumes:
+      - ./backend:/app/backend
+      - ./etl:/app/etl
+      - ./cities.json:/app/cities.json
+      - ./data:/app/data
+    command: "sh -c 'while true; do python -m etl.run_pipeline --all; python -m etl.build_intercity; sleep 86400; done'"
+
+  frontend:
+    image: caddy:2-alpine
+    container_name: transit-frontend
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - fastapi-backend
+
+volumes:
+  caddy_data:
+  caddy_config:
